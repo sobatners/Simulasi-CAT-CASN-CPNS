@@ -117,6 +117,36 @@
                             <span class="px-2 py-0.5 rounded bg-emerald-400 text-slate-900 font-extrabold text-[10px] mt-0.5">USER</span>
                             <p>Memilih paket ujian yang tersedia dari perangkat mana saja, mengerjakan simulasi 100 menit, dan mengakses bantuan pembahasan tersembunyi.</p>
                         </div>
+                                            <!-- ===== QRIS (Slide Down) ===== -->
+                    <div class="mt-3 bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
+                        <button type="button" id="btn-toggle-qris" onclick="toggleQris()" aria-expanded="false" aria-controls="qris-panel"
+                            class="w-full flex items-center justify-between gap-2 px-4 py-3 text-xs font-bold text-white hover:bg-white/10 transition">
+                            <span class="flex items-center gap-2">
+                                <span class="px-2 py-0.5 rounded bg-fuchsia-400 text-slate-900 font-extrabold text-[10px]">QRIS</span>
+                                <span>Scan QRIS untuk Pembayaran</span>
+                            </span>
+                            <svg id="qris-arrow" class="w-4 h-4 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                            </svg>
+                        </button>
+                        <div id="qris-panel" style="max-height:0; transition:max-height .4s ease;" class="overflow-hidden">
+                            <div class="px-4 pb-4 pt-1 text-center">
+                                <div class="bg-white rounded-xl p-3 inline-block shadow-md">
+                                    <img src="Qris.png" alt="QRIS Pembayaran" class="w-full max-w-[260px] h-auto mx-auto rounded-lg"
+                                         onerror="this.outerHTML='<p class=&quot;text-xs text-slate-500 p-6&quot;>Gambar QRIS belum tersedia.</p>'">
+                                </div>
+                                <p class="text-[11px] text-blue-200 mt-2">Scan menggunakan aplikasi e-wallet / mobile banking, lalu upload bukti pembayaran di bawah.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ===== LINK UPLOAD BUKTI PEMBAYARAN & DAFTAR AKUN ===== -->
+                    <a href="https://script.google.com/macros/s/AKfycbw_D8r_IExgYRvR3TDaoC2pCwMJ7uiNrdF8rvRSEpQTgID8Y6EuQ02vZLuDYLXmdc8p4Q/exec"
+                       target="_blank" rel="noopener noreferrer"
+                       class="mt-3 w-full flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-extrabold text-xs shadow-md transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                        <span>Upload Bukti Pembayaran &amp; Daftar Akun</span>
+                    </a>
                     </div>
                 </div>
 
@@ -1369,7 +1399,23 @@
             } catch (e) {}
             if (cloudFirebaseUrl) pushToCloud(false);
         }
+        function toggleQris() {
+    const panel = document.getElementById('qris-panel');
+    const arrow = document.getElementById('qris-arrow');
+    const btn = document.getElementById('btn-toggle-qris');
+    const isOpen = panel.style.maxHeight && panel.style.maxHeight !== '0px';
 
+    if (isOpen) {
+        panel.style.maxHeight = '0px';
+        arrow.style.transform = 'rotate(0deg)';
+        btn.setAttribute('aria-expanded', 'false');
+    } else {
+        panel.style.maxHeight = '700px';
+        arrow.style.transform = 'rotate(180deg)';
+        btn.setAttribute('aria-expanded', 'true');
+    }
+
+        }
         function toggleLoginPasswordVisibility() {
             const pwdInput = document.getElementById('login-password');
             pwdInput.type = pwdInput.type === 'password' ? 'text' : 'password';
