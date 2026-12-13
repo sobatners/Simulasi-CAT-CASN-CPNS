@@ -1783,8 +1783,14 @@
                 if ((m = t.match(/^([A-E])\.\s+(.*)$/))) { optKey = m[1].toLowerCase(); cur.opts[optKey] = m[2]; continue; }
                 if (optKey) cur.opts[optKey] += ' ' + t;
                 else {
-                    const g = isGrid(t);
-                    cur.q += ((g || cur.prevGrid) ? '\n' : ' ') + t;
+                const g = isGrid(t);
+                    if (g) {
+                        if (cur.gridTop == null) { cur.gridTop = l.y; cur.gridPage = l.page; }
+                        cur.gridBot = l.y;
+                        cur.gridText = (cur.gridText || '') + t + '\n';
+                    } else {
+                        cur.q += ' ' + t;
+                    }
                     cur.prevGrid = g;
                 }
             }
@@ -1822,6 +1828,22 @@
                     const k = keys[n];
                     item.answer = k ? k.a : 'a';
                     item.explanation = k ? k.e.trim() : 'Pembahasan tidak tersedia.';
+                }
+                                if (q.gridTop != null) {
+                    try {
+                        item.image = await cropPdfRegion(pdfDoc, q.gridPage, q.gridTop + 16, q.gridBot - 6);
+                    } catch (e) {
+                        console.warn('Gagal render kotak soal', n, e);
+                        item.question += '\n' + q.gridText.trim();
+                    }
+                }
+                if (q.gridTop != null) {
+                    try {
+                        item.image = await cropPdfRegion(pdfDoc, q.gridPage, q.gridTop + 16, q.gridBot - 6);
+                    } catch (e) {
+                        console.warn('Gagal render kotak soal', n, e);
+                        item.question += '\n' + q.gridText.trim();
+                    }
                 }
                 if (q.figural) {
                     try {
