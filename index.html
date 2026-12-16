@@ -542,6 +542,8 @@
                         </span>
                     </div>
 
+                    <span id="q-time" class="ml-auto font-mono text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-lg px-2 py-1"></span>
+
                     <!-- Hidden Helper Toggle Button -->
                     <button id="btn-toggle-hint" onclick="toggleHintBox()" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition shadow-sm">
                         <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
@@ -715,6 +717,8 @@
                 </div>
             </div>
         </div>
+
+        <div id="time-analysis" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 mb-6"></div>
 
         <!-- Review Questions List -->
         <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8">
@@ -1423,7 +1427,7 @@
         }
 
         // ===== LOGIN OTOMATIS DARI SPREADSHEET =====
-        const API_URL = 'https://script.google.com/macros/s/AKfycbwWLU2efJyYrV5VxQ1Y10oZUU0YLRgVQiXD5CtjaxQliPaE5fdtK4m56XvOAjGdMwDlwQ/exec';
+        const API_URL = 'https://script.google.com/macros/s/AKfycbw_D8r_IExgYRvR3TDaoC2pCwMJ7uiNrdF8rvRSEpQTgID8Y6EuQ02vZLuDYLXmdc8p4Q/exec';
         let sheetLogin = null;    // { username, password }
         let sheetPackage = null;  // paket soal milik peserta ini
 
@@ -2243,6 +2247,8 @@
             userAnswers = {};
             flaggedQuestions = {};
             hintOpened = {};
+            qTime = {};
+            trackedNum = null;
             navFilter = 'ALL';
             secondsRemaining = 100 * 60;
             examStartTime = Date.now();
@@ -2298,10 +2304,90 @@
             }
         }
 
+        // ===== WAKTU PER SOAL & ANALISIS =====
+        let qTime = {}, trackedNum = null, trackedAt = 0;
+        const fmtT = ms => { const s = Math.round(ms / 1000); return Math.floor(s / 60) + 'm ' + String(s % 60).padStart(2, '0') + 'd'; };
+
+        function trackTime(nextNum = null) {
+            const now = Date.now();
+            if (trackedNum !== null) qTime[trackedNum] = (qTime[trackedNum] || 0) + now - trackedAt;
+            trackedNum = nextNum;
+            trackedAt = now;
+            showQTime();
+        }
+
+        function showQTime() {
+            const el = document.getElementById('q-time');
+            if (el && trackedNum !== null) el.textContent = '⏱ ' + fmtT((qTime[trackedNum] || 0) + Date.now() - trackedAt);
+        }
+        setInterval(showQTime, 1000);
+
+        function questionType(q) {
+            if (q.category !== 'TIU') return q.category;
+            const t = q.question.trim();
+            if (/gambar|figur/i.test(t) || /^Jawaban /.test(q.options.a || '')) return 'TIU Figural';
+            if (t.length < 90 && /[A-Za-z.]\s*:\s*[A-Za-z.]/.test(t)) return 'TIU Analogi';
+            if (/(\d+\s*[,\-]\s*){3,}|^([A-Z],\s*){4,}/.test(t)) return 'TIU Deret';
+            if (/><|sinonim|antonim|^[A-Z]+\s*=/.test(t)) return 'TIU Verbal';
+            if (/kesimpulan|^semua|^sebagian/i.test(t)) return 'TIU Logika';
+            return 'TIU Hitungan/Cerita';
+        }
+
+        function renderTimeAnalysis() {
+            const box = document.getElementById('time-analysis');
+            const target = 100 * 60 * 1000 / activeQuestions.length;
+            const seen = activeQuestions.filter(q => qTime[q.number]);
+            const groups = {};
+            seen.forEach(q => {
+                const g = groups[questionType(q)] ||= { n: 0, ms: 0, point: 0 };
+                const chosen = userAnswers[q.number];
+                g.n++;
+                g.ms += qTime[q.number];
+                g.point += q.category === 'TKP' ? getTkpScore(q, chosen) / 5 : (chosen === q.answer ? 1 : 0);
+            });
+
+            const list = Object.entries(groups)
+                .map(([name, g]) => ({ name, n: g.n, avg: g.ms / g.n, acc: Math.round(g.point / g.n * 100) }))
+                .sort((a, b) => b.avg - a.avg);
+            if (!list.length) { box.innerHTML = ''; return; }
+
+            const advice = x => {
+                const slow = x.avg > target, good = x.acc >= 70;
+                if (slow && !good) return ['Lambat & kurang tepat', 'Pelajari lagi konsep dasarnya, lalu latihan tanpa timer sebelum mengejar kecepatan.'];
+                if (slow) return ['Tepat tapi lambat', 'Latih cara cepat dengan drill berbatas waktu. Tandai ragu dan lewati bila melewati target.'];
+                if (!good) return ['Cepat tapi kurang tepat', 'Baca soal dan semua opsi sampai selesai sebelum menjawab.'];
+                return ['Cepat & tepat', 'Pertahankan. Kerjakan bagian ini lebih dulu untuk menabung waktu.'];
+            };
+
+            const slowest = [...seen].sort((a, b) => qTime[b.number] - qTime[a.number]).slice(0, 5);
+            const avgAll = seen.reduce((t, q) => t + qTime[q.number], 0) / seen.length;
+            const skipped = activeQuestions.length - seen.length;
+
+            box.innerHTML = `
+                <h3 class="text-lg font-extrabold text-slate-900 mb-1">Analisis Waktu Pengerjaan</h3>
+                <p class="text-xs text-slate-500 mb-4">Rata-rata ${fmtT(avgAll)} per soal. Target ${fmtT(target)} per soal.${skipped ? ' ' + skipped + ' soal belum sempat dibuka.' : ''}</p>
+                <div class="space-y-3 mb-5">
+                    ${list.map(x => `
+                    <div class="p-3 rounded-xl border border-slate-200">
+                        <div class="flex flex-wrap justify-between gap-2 text-sm"><strong>${x.name} (${x.n} soal)</strong><span>${fmtT(x.avg)} • ketepatan ${x.acc}%</span></div>
+                        <div class="h-2 my-2 rounded bg-slate-100"><div class="h-2 rounded ${x.avg > target ? 'bg-rose-500' : 'bg-emerald-500'}" style="width:${Math.round(x.avg / list[0].avg * 100)}%"></div></div>
+                        <p class="text-xs text-slate-600"><strong>${advice(x)[0]}.</strong> ${advice(x)[1]}</p>
+                    </div>`).join('')}
+                </div>
+                <div class="p-4 rounded-xl bg-blue-50 border border-blue-200 text-sm mb-4">
+                    <strong>Kesimpulan:</strong> ${list.length > 1
+                        ? `paling lama di <strong>${list[0].name}</strong> (${fmtT(list[0].avg)}), paling cepat di <strong>${list[list.length - 1].name}</strong> (${fmtT(list[list.length - 1].avg)}).`
+                        : `baru ${list[0].name} yang dikerjakan.`}
+                    ${avgAll > target ? 'Tempo keseluruhan masih di atas target, jadi ada risiko kehabisan waktu.' : 'Tempo keseluruhan sudah sesuai target.'}
+                </div>
+                <p class="text-xs text-slate-600"><strong>5 soal terlama:</strong> ${slowest.map(q => 'No. ' + q.number + ' (' + fmtT(qTime[q.number]) + ')').join(', ')}</p>`;
+        }
+
         function renderQuestion(idx) {
             if (idx < 0 || idx >= activeQuestions.length) return;
             currentIndex = idx;
             const q = activeQuestions[currentIndex];
+            trackTime(q.number);
 
             document.getElementById('q-number-display').textContent = q.number;
             const catBadge = document.getElementById('exam-category-badge');
@@ -2520,6 +2606,7 @@
         // ============================================================================
         function finishExam() {
             clearInterval(timerInterval);
+            trackTime();
 
             const elapsedSec = examStartTime ? Math.max(1, Math.floor((Date.now() - examStartTime) / 1000)) : 0;
             const eMins = Math.floor(elapsedSec / 60);
@@ -2618,6 +2705,7 @@
             document.getElementById('view-result').classList.remove('hidden');
 
             renderReviewList('ALL');
+            renderTimeAnalysis();
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
@@ -2682,6 +2770,7 @@
                             <span class="px-2.5 py-1 rounded-lg bg-slate-800 text-white text-xs font-bold">No. ${q.number}</span>
                             <span class="px-2 py-0.5 rounded bg-blue-100 text-bkn-800 text-xs font-bold">${q.category}</span>
                             ${statusPill}
+                            <span class="text-xs text-slate-500">⏱ ${fmtT(qTime[q.number] || 0)}</span>
                         </div>
                         <button type="button" onclick="toggleReviewPembahasan(${q.number})" class="px-3 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold transition">
                             Lihat / Sembunyikan Pembahasan
