@@ -1422,7 +1422,35 @@
             pwdInput.type = pwdInput.type === 'password' ? 'text' : 'password';
         }
 
-        function handleLoginSubmit(event) {
+        // ===== LOGIN OTOMATIS DARI SPREADSHEET =====
+        const API_URL = 'https://script.google.com/macros/s/AKfycbw_D8r_IExgYRvR3TDaoC2pCwMJ7uiNrdF8rvRSEpQTgID8Y6EuQ02vZLuDYLXmdc8p4Q/exec';
+        let sheetLogin = null;    // { username, password }
+        let sheetPackage = null;  // paket soal milik peserta ini
+
+        async function callApi(body) {
+            const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(body) });
+            return res.json();
+        }
+
+        async function loginFromSheet(username, password) {
+            const data = await callApi({ action: 'login', username, password });
+            if (!data.ok) throw new Error(data.error);
+            const clean = t => String(t || '').replace(/[<>&"']/g, '');
+            let pkg = null;
+            if (data.soal) {
+                const bytes = Uint8Array.from(atob(data.soal), c => c.charCodeAt(0));
+                const pdfDoc = await pdfjsLib.getDocument({ data: bytes }).promise;
+                let qs = await parseCatPdf(pdfDoc);
+                if (qs.length < 10) qs = extractQuestionsFromPdfText(await getPdfText(pdfDoc));
+                if (qs.length) pkg = { id: 'sheet-' + Date.now(), title: clean(data.paket) || 'Paket Soal Saya', source: 'Upload pendaftaran', questions: qs };
+            }
+            sheetLogin = { username, password };
+            sheetPackage = pkg;
+            loginSuccess({ username: clean(data.username), role: 'user', fullName: clean(data.fullName) }, true);
+            if (data.adaFile && !pkg) showToast('File soalmu belum bisa diubah jadi paket (harus PDF teks berformat soal).', 'warning');
+        }
+
+        async function handleLoginSubmit(event) {
             event.preventDefault();
             const usernameInput = document.getElementById('login-username').value.trim().toLowerCase();
             const passwordInput = document.getElementById('login-password').value;
@@ -1431,8 +1459,20 @@
 
             const matched = accounts.find(acc => acc.username.toLowerCase() === usernameInput && acc.password === passwordInput);
             if (!matched) {
-                errorText.textContent = 'Username atau password salah! Periksa kembali atau hubungi Admin.';
-                errorBox.classList.remove('hidden');
+                const btn = event.target.querySelector('button[type="submit"]');
+                btn.disabled = true;
+                btn.classList.add('opacity-60');
+                errorBox.classList.add('hidden');
+                showToast('Memeriksa akun dan menyiapkan soal...', 'success');
+                try {
+                    await loginFromSheet(usernameInput, passwordInput);
+                } catch (e) {
+                    errorText.textContent = e.message;
+                    errorBox.classList.remove('hidden');
+                } finally {
+                    btn.disabled = false;
+                    btn.classList.remove('opacity-60');
+                }
                 return;
             }
 
@@ -1482,6 +1522,8 @@
             const doLogout = () => {
                 clearInterval(timerInterval);
                 currentUser = null;
+                packages = packages.filter(p => p !== sheetPackage);
+                sheetPackage = sheetLogin = null;
                 sessionStorage.removeItem(STORAGE_KEY_SESSION);
                 showLoginView();
                 showToast('Anda telah keluar dari sistem.', 'success');
@@ -1603,26 +1645,7 @@
                 try {
                     const arrayBuffer = await file.arrayBuffer();
                     const pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-                    let fullText = '';
-
-                    for (let p = 1; p <= pdfDoc.numPages; p++) {
-                        const page = await pdfDoc.getPage(p);
-                        const textContent = await page.getTextContent();
-                        const viewport = page.getViewport({ scale: 1.0 });
-                        const midX = viewport.width / 2;
-
-                        const leftItems = [];
-                        const rightItems = [];
-                        textContent.items.forEach(item => {
-                            const x = item.transform[4];
-                            const y = item.transform[5];
-                            if (x < midX + 20) leftItems.push({ str: item.str, x, y });
-                            else rightItems.push({ str: item.str, x, y });
-                        });
-
-                        const sortCol = arr => arr.sort((a, b) => Math.abs(b.y - a.y) > 6 ? b.y - a.y : a.x - b.x).map(it => it.str).join(' ');
-                        fullText += `\n[Halaman ${p}]\n` + sortCol(leftItems) + '\n' + sortCol(rightItems);
-                    }
+                    const fullText = await getPdfText(pdfDoc);
 
                     let parsedQuestions = await parseCatPdf(pdfDoc);
                     if (parsedQuestions.length < 10) parsedQuestions = extractQuestionsFromPdfText(fullText);
@@ -1659,6 +1682,30 @@
             if (successCount > 0 && !cloudFirebaseUrl) {
                 showToast(`${successCount} Paket PDF ditambahkan (Lokal). Hubungkan Cloud agar online di semua HP/Laptop!`, 'success');
             }
+        }
+
+        async function getPdfText(pdfDoc) {
+                    let fullText = '';
+
+                    for (let p = 1; p <= pdfDoc.numPages; p++) {
+                        const page = await pdfDoc.getPage(p);
+                        const textContent = await page.getTextContent();
+                        const viewport = page.getViewport({ scale: 1.0 });
+                        const midX = viewport.width / 2;
+
+                        const leftItems = [];
+                        const rightItems = [];
+                        textContent.items.forEach(item => {
+                            const x = item.transform[4];
+                            const y = item.transform[5];
+                            if (x < midX + 20) leftItems.push({ str: item.str, x, y });
+                            else rightItems.push({ str: item.str, x, y });
+                        });
+
+                        const sortCol = arr => arr.sort((a, b) => Math.abs(b.y - a.y) > 6 ? b.y - a.y : a.x - b.x).map(it => it.str).join(' ');
+                        fullText += `\n[Halaman ${p}]\n` + sortCol(leftItems) + '\n' + sortCol(rightItems);
+                    }
+            return fullText;
         }
 
         function extractQuestionsFromPdfText(rawText) {
@@ -2130,6 +2177,7 @@
             const grid = document.getElementById('packages-grid');
             const badge = document.getElementById('package-count-badge');
             if (!grid) return;
+            if (sheetPackage && !packages.some(p => p.id === sheetPackage.id)) packages.unshift(sheetPackage);
 
             badge.textContent = `${packages.length} Paket Siap Dikerjakan`;
 
@@ -2526,6 +2574,7 @@
                 });
                 saveExamHistory();
             }
+            if (sheetLogin) callApi({ action: 'selesai', ...sheetLogin }).catch(console.error);
 
             const statusBadge = document.getElementById('result-status-badge');
             if (passedAll) {
